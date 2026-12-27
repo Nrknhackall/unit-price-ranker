@@ -1,8 +1,11 @@
 import io
+import contextlib
+import tempfile
 import unittest
 from decimal import Decimal
+from pathlib import Path
 
-from unit_price_ranker import rank_products
+from unit_price_ranker import main, rank_products
 
 
 class UnitPriceTests(unittest.TestCase):
@@ -28,6 +31,24 @@ class UnitPriceTests(unittest.TestCase):
     def test_required_header(self):
         with self.assertRaisesRegex(ValueError, "CSV header must contain"):
             rank_products(io.StringIO("label,size,cost\nA,1,2\n"))
+
+    def test_decimal_arithmetic_range_errors_are_reported(self):
+        cases = [("1e999999999", "g", "1"), ("1e-999999999", "g", "1"),
+                 ("1", "g", "1e999999999"), ("1", "g", "1e-999999999")]
+        for quantity, unit, price in cases:
+            with self.subTest(quantity=quantity, price=price), self.assertRaisesRegex(ValueError, "outside the supported decimal range"):
+                rank_products(io.StringIO(f"name,quantity,unit,price\nThing,{quantity},{unit},{price}\n"))
+
+    def test_cli_reports_decimal_range_error_without_traceback(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "offers.csv"
+            path.write_text("name,quantity,unit,price\nThing,1e999999999,g,1\n", encoding="utf-8")
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                result = main([str(path)])
+            self.assertEqual(result, 2)
+            self.assertIn("outside the supported decimal range", stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import argparse
 import csv
 import sys
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 from pathlib import Path
 from typing import TextIO
 
@@ -53,8 +53,14 @@ def rank_products(source: TextIO) -> list[Product]:
             raise ValueError(f"line {number}: unsupported unit {unit!r}; use g, kg, ml, l, each, ea, or count")
         dimension, factor = UNITS[unit]
         base_unit = {"mass": "g", "volume": "ml", "count": "each"}[dimension]
-        base_quantity = quantity * factor
-        products.append(Product(name, dimension, base_unit, price / base_quantity, price, base_quantity))
+        try:
+            base_quantity = quantity * factor
+            unit_price = price / base_quantity
+        except DecimalException as exc:
+            raise ValueError(f"line {number}: quantity or price is outside the supported decimal range") from exc
+        if not base_quantity.is_finite() or base_quantity <= 0 or not unit_price.is_finite() or (price > 0 and unit_price == 0):
+            raise ValueError(f"line {number}: quantity or price is outside the supported decimal range")
+        products.append(Product(name, dimension, base_unit, unit_price, price, base_quantity))
     return sorted(products, key=lambda item: (item.dimension, item.unit_price, item.name.casefold()))
 
 
